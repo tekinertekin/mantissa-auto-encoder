@@ -9,21 +9,21 @@
 
 Convolutional autoencoders (`fit` / `encode` / `decode` / `reconstruct`)
 built on top of [mantissa-cnn](https://github.com/tekinertekin/mantissa-cnn):
-its Conv2D / MaxPool2D / Flatten / Dense layers, its
+its Conv2D / MaxPool2D / Flatten / Dense layers and its
 [mantissa](https://github.com/tekinertekin/mantissa) C-engine and pure-numpy
-backends, and its dataset loaders are all reused, not reimplemented. This
+backends are reused, not reimplemented. This
 package adds only what an autoencoder needs on top of a classifier: the two
 decoder layers (`Upsample2D`, `Reshape`), an MSE-trained `Autoencoder`, a
 three-model zoo, and helpers for the four tasks autoencoders are classically
 used for — denoising, compression, anomaly detection, super-resolution.
 
-Deliberately minimal, like the rest of the family: NCHW float32 images,
-pixel MSE, plain SGD. No autograd graph, no optimizer zoo. The convolutions
-and the nearest-neighbor upsample run in C on zero-copy float32 buffers
-(the upsample since mantissa 0.2.3, with an automatic numpy fallback for
-older engines); the loss is memory-bound array movement and honestly stays
-in numpy. Layers allocate their scratch once per batch shape and reuse it —
-steady-state training does no per-batch allocation.
+Deliberately minimal, like the rest of the family: NCHW images (float32, or
+uint8 to save memory), pixel MSE, SGD with optional momentum. No autograd graph,
+no optimizer zoo. The convolutions and the nearest-neighbor upsample run in C on
+zero-copy float32 buffers; the loss is memory-bound array movement and stays in
+numpy. Scratch memory is allocated once and reused, and only what the backward
+pass needs is kept: training `denoise_ae` for an epoch and reconstructing 1000
+images adds 21 MiB.
 
 ## The mantissa family
 
@@ -47,31 +47,24 @@ on — ⭐ marks where you are, and every other name links to its repo.
 pip install mantissa-autoencoder
 ```
 
-This pulls in `mantissa-cnn >= 0.1.0` (which pulls the engine
-`mantissa-core >= 0.2.1`).
-
-The engine-accelerated decoder path (nearest-neighbor upsample in C) needs
-`mantissa-core >= 0.2.3` for `Session.upsample2d`; older engines and
-`backend="numpy"` fall back to the numpy expressions automatically — nothing
-breaks, it is just slower.
-
-From checkouts (works today, no PyPI needed): clone this repo, `cnn`, and
-[mantissa](https://github.com/tekinertekin/mantissa) side by side, build the
-engine (`make dist` there), then here:
+From checkouts: clone [mantissa](https://github.com/tekinertekin/mantissa),
+[mantissa-nn](https://github.com/tekinertekin/mantissa-nn),
+[mantissa-cnn](https://github.com/tekinertekin/mantissa-cnn) and this repo side
+by side, then
 
 ```sh
-pip install -e ../cnn && pip install -e ".[dev]"
+pip install ./mantissa ./mantissa-nn ./mantissa-cnn
+pip install -e "./mantissa-auto-encoder[dev]"
 ```
 
-mantissa-cnn finds the sibling engine checkout automatically, and this
-package finds mantissa-cnn's `data/` directory automatically (set
-`MANTISSA_CNN_DATA` to override).
+Datasets are read from `./data`, or from the directory in `MANTISSA_AE_DATA`;
+the layout is the same as mantissa-cnn's, so that can be its `data/`.
 
 ## Quickstart
 
 ```sh
-# datasets are mantissa-cnn's; nothing downloads implicitly — fetch once:
-python -m mantissa_cnn.datasets download fashion_mnist
+# nothing downloads implicitly — fetch once:
+python -m mantissa_autoencoder.datasets download fashion_mnist
 ```
 
 ```python
@@ -82,8 +75,8 @@ ae = models.denoise_ae()                 # C engine; backend="numpy" also works
 print(ae.summary())
 
 # the denoising recipe: corrupt the INPUT, reconstruct the clean target
-ae.fit(X_train, epochs=5, batch_size=32, lr=0.01,
-       noise=lambda x: tasks.add_gaussian_noise(x, sigma=0.3), verbose=True)
+ae.fit(X_train, epochs=5, batch_size=32, lr=0.01, momentum=0.9,
+       noise=0.3, verbose=True)
 
 noisy = tasks.add_gaussian_noise(X_test, sigma=0.3)
 print("PSNR noisy   :", tasks.psnr(noisy, X_test))
@@ -146,8 +139,11 @@ reconstruct what it has seen — and only that. Feed it something it never saw
 and the reconstruction goes wrong, so per-sample reconstruction error is an
 anomaly score, no anomaly labels needed at training time (Sakurada & Yairi,
 2014, "Anomaly Detection Using Autoencoders with Nonlinear Dimensionality
-Reduction", *MLSDA*). Our task holds digit 1 out of training and asks the
-error to rank the unseen 1s highest.
+Reduction", *MLSDA*). It has a catch: the error also grows with how much there
+is to reconstruct. Our task holds digit 1 out of training, and since a 1 has the
+least ink of all digits, the plain error ranks the unseen 1s *lowest*.
+`anomaly_scores(..., relative=True)` divides by the image's own energy; the
+results below report both.
 
 **Super-resolution.** Upscale a low-res image by simple interpolation
 outside the net, then train a small stack of convolutions to refine that
