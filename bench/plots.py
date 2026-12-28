@@ -151,7 +151,7 @@ def plot_fit_time(res):
     fig, ax = plt.subplots(figsize=(9.5, 4.4), dpi=150)
     _grouped_bars(ax, contenders, tasks, values, log=True, fmt="{:.2f}")
     ax.set_ylabel("median fit time — s (log scale)")
-    ax.set_title(f"Training time per task — median of {r} interleaved fits, "
+    ax.set_title(f"Training time per task — median of {r} fits in random order, "
                  f"{e} epochs", color=INK, fontsize=13, fontweight="bold",
                  pad=30, loc="left")
     ax.text(0, 1.05, _short_env(res["env"]), transform=ax.transAxes,

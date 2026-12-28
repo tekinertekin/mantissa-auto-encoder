@@ -44,7 +44,7 @@ import numpy as np
 
 from mantissa_autoencoder import datasets, models, tasks
 
-from .protocol import BATCH_SIZE, EPOCHS, LR, N_TEST, N_TRAIN, SEED
+from .protocol import BATCH_SIZE, EPOCHS, LR, MOMENTUM, N_TEST, N_TRAIN, SEED
 
 __all__ = ["ARCHITECTURES", "CONTENDERS", "OursAE", "TorchAE", "KerasAE",
            "contenders", "task_data", "check_parity"]
@@ -66,12 +66,11 @@ class OursAE:
 
     def __init__(self, arch, backend, sigma=None):
         self._net = getattr(models, arch)(seed=SEED, backend=backend)
-        self._noise = (None if sigma is None
-                       else lambda x: tasks.add_gaussian_noise(x, sigma))
+        self._noise = sigma
 
     def fit(self, X, T=None):
         self._net.fit(X, target=T, epochs=EPOCHS, batch_size=BATCH_SIZE,
-                      lr=LR, noise=self._noise)
+                      lr=LR, noise=self._noise, momentum=MOMENTUM)
         self.final_loss_ = float(self._net.history_["loss"][-1])
         return self
 
@@ -150,7 +149,7 @@ class TorchAE:
         T = X if T is None else T
         m = self._m
         m.train()
-        opt = torch.optim.SGD(m.parameters(), lr=LR, momentum=0.0)
+        opt = torch.optim.SGD(m.parameters(), lr=LR, momentum=MOMENTUM)
         loss_fn = torch.nn.MSELoss()
         n = len(X)
         for _ in range(EPOCHS):
@@ -249,15 +248,25 @@ class KerasAE:
         self._enc, self._dec = _keras_arch(arch)
         in_shape = self._enc.input_shape[1:]
         m = keras.Sequential([keras.Input(in_shape), self._enc, self._dec])
-        m.compile(optimizer=keras.optimizers.SGD(learning_rate=LR, momentum=0.0),
+        m.compile(optimizer=keras.optimizers.SGD(learning_rate=LR, momentum=MOMENTUM),
                   loss=keras.losses.MeanSquaredError())
         self._m = m
         self._sigma = sigma
 
-    def fit(self, X, T=None):
+    def warm_up(self, X, T=None):
+        """Trace and compile this model's train function, then put the weights and
+        the optimizer back where they were."""
+        opt = self._m.optimizer
+        opt.build(self._m.trainable_variables)
+        held = [(v, np.array(v)) for v in self._m.weights + opt.variables]
+        self.fit(X, T, epochs=1)
+        for v, value in held:
+            v.assign(value)
+
+    def fit(self, X, T=None, epochs=EPOCHS):
         T = X if T is None else T
         if self._sigma is None:
-            h = self._m.fit(X, T, epochs=EPOCHS, batch_size=BATCH_SIZE,
+            h = self._m.fit(X, T, epochs=epochs, batch_size=BATCH_SIZE,
                             shuffle=True, verbose=0)
         else:
             import tensorflow as tf
@@ -270,7 +279,7 @@ class KerasAE:
             ds = (tf.data.Dataset.from_tensor_slices((X, T))
                   .shuffle(len(X), seed=SEED, reshuffle_each_iteration=True)
                   .batch(BATCH_SIZE).map(corrupt))
-            h = self._m.fit(ds, epochs=EPOCHS, verbose=0)
+            h = self._m.fit(ds, epochs=epochs, verbose=0)
         self.final_loss_ = float(h.history["loss"][-1])
         return self
 
