@@ -223,3 +223,10 @@ def test_fit_rejects_nan():
         tiny_ae(backend="numpy").fit(X)
     with pytest.raises(ValueError, match="target contains nan"):
         tiny_ae(backend="numpy").fit(stripe_images(n=8), target=X)
+
+
+def test_momentum_speeds_up_learning():
+    X = stripe_images()
+    plain = tiny_ae().fit(X, epochs=3, lr=0.01)
+    fast = tiny_ae().fit(X, epochs=3, lr=0.01, momentum=0.9)
+    assert fast.history_["loss"][-1] < plain.history_["loss"][-1]

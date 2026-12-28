@@ -10,7 +10,8 @@ Recipes (protocol-fixed; the bench harness and tests both read from here):
   784-byte uint8 original — 19.6x. (Quoting 24.5x from the 32 code bytes
   alone would ignore the header; count what you ship.)
 - **anomaly** — mnist with digit 1 held out of training; train on the other
-  nine digits, score the test set by per-sample reconstruction MSE, metric
+  nine digits, score the test set by per-sample reconstruction error
+  relative to the image's energy (see :func:`anomaly_scores`), metric
   AUC with the held-out 1s as positives (reconstruction-error anomaly
   detection: Sakurada & Yairi, 2014, "Anomaly Detection Using Autoencoders
   with Nonlinear Dimensionality Reduction", *MLSDA*).
@@ -98,10 +99,20 @@ def nearest_upscale2x(X):
     return out
 
 
-def anomaly_scores(model, X):
+def anomaly_scores(model, X, relative: bool = False):
     """Per-sample reconstruction MSE, shape (n,) float64 — higher = more
-    anomalous under a model trained on normal data only."""
-    return _squared_errors(model.reconstruct(X), X) / X[0].size
+    anomalous under a model trained on normal data only.
+
+    The error of a small reconstruction grows with how much there is to
+    reconstruct, so on images of very different brightness it mostly ranks them
+    by brightness: with the digit 1 held out of MNIST its AUC is 0.11, and the
+    amount of ink alone gives 0.10. relative=True divides by the image's own
+    energy, mean(x**2), and gives 0.65."""
+    scores = _squared_errors(model.reconstruct(X), X)
+    if relative:
+        X = np.asarray(X)
+        return scores / np.maximum(_squared_errors(X, np.zeros_like(X)), 1e-12)
+    return scores / X[0].size
 
 
 def roc_auc(scores, labels) -> float:

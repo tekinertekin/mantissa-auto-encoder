@@ -152,3 +152,14 @@ def test_psnr_over_many_blocks():
 def test_roc_auc_refuses_nan():
     with pytest.raises(ValueError, match="nan"):
         tasks.roc_auc([0.1, np.nan], [0, 1])
+
+
+def test_relative_anomaly_scores_ignore_brightness():
+    class Half:
+        def reconstruct(self, X):
+            return 0.5 * X
+    X = np.random.default_rng(0).random((4, 1, 5, 5))
+    dim = np.concatenate([X, 0.1 * X])
+    assert np.allclose(tasks.anomaly_scores(Half(), dim, relative=True), 0.25)
+    raw = tasks.anomaly_scores(Half(), dim)
+    assert np.allclose(raw[:4], 100 * raw[4:])
