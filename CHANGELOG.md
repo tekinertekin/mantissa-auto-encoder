@@ -6,6 +6,25 @@ deliberately not done.
 
 ---
 
+## v0.2.0 — unreleased
+
+- Memory added by one epoch plus `reconstruct` on 1000 images: `denoise_ae`
+  166 -> 21 MiB, `bottleneck_ae` 46 -> 2, `srcnn` 120 -> 10. Same bits out.
+- `fit(..., momentum=0.9)`. Without it these networks need far more epochs: the
+  compression model was worse than the average training image after the five the
+  benchmark used to run.
+- `fit(..., noise=0.3)`: Gaussian noise from the model's own seed, so two runs
+  match. Callables still work.
+- `anomaly_scores(..., relative=True)`. The plain error follows how much ink an
+  image has and misses the held-out digit 1 entirely (AUC 0.11).
+- `psnr` refuses shapes that differ, `roc_auc` refuses nan, `fit` takes uint8
+  images and refuses nan.
+- Needs mantissa-cnn 0.3.0 and mantissa-nn 0.2.0.
+
+## v0.1.2 — 2026-07-19
+
+Dense and Flatten come from mantissa-nn. No change in behavior.
+
 ## v0.1.1 — 2026-07-14
 
 The adoption release: `Upsample2D` moves onto the engine's new
