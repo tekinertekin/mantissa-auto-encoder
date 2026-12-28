@@ -136,3 +136,19 @@ def test_task_recipes_are_fixed():
     assert tasks.TASKS["compress"]["latent"] == 32
     assert tasks.TASKS["anomaly"]["held_out_digit"] == 1
     assert tasks.TASKS["superres"]["scale"] == 2
+
+
+def test_psnr_refuses_to_broadcast():
+    with pytest.raises(ValueError, match="shapes differ"):
+        tasks.psnr(np.zeros((8, 1, 28, 28)), np.zeros((8, 28, 28)))
+
+
+def test_psnr_over_many_blocks():
+    rng = np.random.default_rng(0)
+    a, b = rng.random((2500, 1, 4, 4)), rng.random((2500, 1, 4, 4))
+    assert np.isclose(tasks.psnr(a, b), -10 * np.log10(np.mean((a - b) ** 2)))
+
+
+def test_roc_auc_refuses_nan():
+    with pytest.raises(ValueError, match="nan"):
+        tasks.roc_auc([0.1, np.nan], [0, 1])

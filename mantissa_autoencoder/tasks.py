@@ -54,11 +54,27 @@ def add_gaussian_noise(X, sigma: float = 0.3, seed=None):
     return np.clip(out, 0.0, 1.0, out=out)
 
 
+def _squared_errors(a, b):
+    """Sum of squared differences per sample, float64, a block of samples at a
+    time so that neither array is ever copied to float64 whole."""
+    a, b = np.asarray(a), np.asarray(b)
+    if a.shape != b.shape:
+        raise ValueError(f"shapes differ: {a.shape} and {b.shape}")
+    out = np.empty(len(a), dtype=np.float64)
+    for s in range(0, len(a), 1024):
+        d = a[s:s + 1024].astype(np.float64)
+        d -= b[s:s + 1024]
+        d = d.reshape(len(d), -1)
+        out[s:s + 1024] = np.einsum("ij,ij->i", d, d)
+    return out
+
+
 def psnr(a, b, peak: float = 1.0) -> float:
-    """Peak signal-to-noise ratio in dB: 10*log10(peak^2 / MSE(a, b)).
-    Identical inputs give inf. MSE accumulates in float64."""
-    mse = float(np.mean(np.square(np.asarray(a, dtype=np.float64) -
-                                  np.asarray(b, dtype=np.float64))))
+    """Peak signal-to-noise ratio in dB: 10*log10(peak^2 / MSE(a, b)), one MSE
+    over every value (papers often average the PSNR of each image instead, which
+    gives a different number). Identical inputs give inf."""
+    a = np.atleast_1d(a)
+    mse = float(_squared_errors(a, np.atleast_1d(b)).sum()) / a.size
     if mse == 0.0:
         return math.inf
     return 10.0 * math.log10(peak * peak / mse)
@@ -85,9 +101,7 @@ def nearest_upscale2x(X):
 def anomaly_scores(model, X):
     """Per-sample reconstruction MSE, shape (n,) float64 — higher = more
     anomalous under a model trained on normal data only."""
-    R = model.reconstruct(X)
-    d = np.asarray(R, dtype=np.float64) - np.asarray(X, dtype=np.float64)
-    return np.mean(np.square(d), axis=(1, 2, 3))
+    return _squared_errors(model.reconstruct(X), X) / X[0].size
 
 
 def roc_auc(scores, labels) -> float:
@@ -104,6 +118,8 @@ def roc_auc(scores, labels) -> float:
     n_pos, n_neg = int(y.sum()), int((~y).sum())
     if n_pos == 0 or n_neg == 0:
         raise ValueError("roc_auc needs at least one positive and one negative")
+    if np.isnan(s).any():
+        raise ValueError("roc_auc: scores contain nan (did training diverge?)")
     _, inv, counts = np.unique(s, return_inverse=True, return_counts=True)
     # 1-based average rank of each tie group: last member's rank minus half
     # the group's spread.
