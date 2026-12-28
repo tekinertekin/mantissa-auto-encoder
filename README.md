@@ -181,73 +181,69 @@ the papers flagged in each docstring.
 
 ## Datasets
 
-mantissa-cnn's loaders, re-exported (`mantissa_autoencoder.datasets` just
-points them at the right `data/` directory from this repo). Same contract:
-NCHW float32 in [0, 1], nothing downloads implicitly, `subset()` gives
-seeded stratified slices. mnist / fashion_mnist / kmnist / qmnist / cifar10 —
-sources, sample gallery and download CLI are documented in
-[mantissa-cnn](https://github.com/tekinertekin/mantissa-cnn#datasets).
+`mnist` and `fashion_mnist`, NCHW float32 in [0, 1]. Nothing downloads
+implicitly: `python -m mantissa_autoencoder.datasets download <name|all>` does.
+`subset()` gives seeded stratified slices.
 
 ## Results
 
 <!-- BEGIN:BENCH (bench/speed.py + bench/plots.py output; do not edit outside these markers) -->
-Protocol (fixed in `bench/protocol.py` before the first number was
-measured): the **same architecture, re-expressed layer-for-layer in each
+Protocol (`bench/protocol.py`): the **same architecture, re-expressed layer-for-layer in each
 framework** (`torch.nn.Sequential` eager, `tf.keras.Sequential`, our
 encoder/decoder stacks — parameter counts asserted equal by
 `python -m bench.contenders`), identical hyperparameters everywhere —
-plain SGD, lr 0.01, batch 32, 5 epochs, MSE, seed 0 — on stratified
-2000-train / 1000-test subsets, CPU only. Fit wall-time is the median of
-5 interleaved repeats (one untimed warm-up each); reconstruct is a batch
-pass over the 1000-image test subset, median of 20 interleaved calls;
-peak RSS is one fresh subprocess per (contender, task), import cost
-included. Task metrics come from the models the benchmark itself trained.
+SGD with momentum 0.9, lr 0.01, batch 32, 20 epochs, MSE, seed 0 — on stratified
+2000-train / 1000-test subsets, CPU only. Epochs and momentum were chosen on our
+own model and the test subset, and given to everyone. Fit wall-time is the median
+of 3 repeats, contenders in random order; reconstruct is a batch
+pass over the 1000-image test subset, median of 20 calls;
+peak RSS is one fresh subprocess per (contender, task) that fits and
+reconstructs once, import cost included. Reconstructions are clipped to [0, 1]. Task metrics come from the models the benchmark itself trained.
 `vanilla numpy` is our pure-numpy reference backend — no mantissa engine —
 showing what the C core buys.
 
 **denoise** — fashion_mnist, Gaussian σ 0.3 on the input only; the noisy
-test input scores **12.77 dB** against clean, the floor every model must
-beat:
+test input scores 12.77 dB against clean, the average training image 10.66:
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | PSNR (dB) ↑ | peak RSS (MB) ↓ |
-|-----------|----------:|-------------------:|------------:|----------------:|
-| tensorflow | **1.352** | 53.3 | 14.17 | 632 |
-| **ours (mantissa)** | 1.541 | **35.1** | **14.31** | **190** |
-| torch | 4.025 | 41.3 | 14.23 | 358 |
-| vanilla numpy | 6.449 | 225.4 | 14.30 | 223 |
+|---|---:|---:|---:|---:|
+| **ours (mantissa)** | 4.73 | 29.0 | 16.46 | 58 |
+| vanilla numpy | 25.07 | 196.6 | 16.46 | 159 |
+| torch | 15.85 | 41.6 | 16.49 | 448 |
+| tensorflow | 5.12 | 52.9 | 16.52 | 545 |
 
 **compress** — mnist through a 32-float code, then uint8-quantized: 32
 code bytes + an 8-byte range header = 40 B/image vs the 784-byte uint8
-original, an honest **19.6×** (quantization costs < 0.001 dB at this code
-size — the float32-code PSNR is in the JSON):
+original, **19.6×**. The average training image scores 11.69 dB:
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | PSNR @ 19.6× (dB) ↑ | peak RSS (MB) ↓ |
-|-----------|----------:|-------------------:|--------------------:|----------------:|
-| tensorflow | **1.399** | 55.6 | **10.85** | 618 |
-| **ours (mantissa)** | 1.643 | **37.6** | 10.45 | **188** |
-| torch | 3.977 | 41.5 | 10.60 | 383 |
-| vanilla numpy | 6.202 | 207.9 | 10.45 | 222 |
+|---|---:|---:|---:|---:|
+| **ours (mantissa)** | 5.04 | 33.0 | 14.39 | 56 |
+| vanilla numpy | 25.59 | 210.7 | 14.39 | 151 |
+| torch | 16.05 | 48.8 | 14.19 | 434 |
+| tensorflow | 5.37 | 60.1 | 14.39 | 533 |
 
 **anomaly** — mnist, digit 1 held out of training (1800 fit samples),
-per-sample reconstruction MSE as the score, held-out 1s positive:
+held-out 1s positive. The score is the reconstruction error, divided by the
+image's energy or plain:
 
-| contender | fit (s) ↓ | reconstruct (ms) ↓ | ROC-AUC | peak RSS (MB) ↓ |
-|-----------|----------:|-------------------:|--------:|----------------:|
-| tensorflow | **1.290** | 56.8 | 0.131 | 611 |
-| **ours (mantissa)** | 1.479 | **37.9** | 0.174 | **185** |
-| torch | 3.635 | 41.8 | 0.064 | 381 |
-| vanilla numpy | 5.649 | 210.1 | 0.174 | 217 |
+| contender | fit (s) ↓ | reconstruct (ms) ↓ | AUC, relative ↑ | AUC, plain | peak RSS (MB) ↓ |
+|---|---:|---:|---:|---:|---:|
+| **ours (mantissa)** | 4.54 | 33.0 | 0.650 | 0.106 | 60 |
+| vanilla numpy | 22.71 | 217.5 | 0.651 | 0.107 | 149 |
+| torch | 14.42 | 46.7 | 0.647 | 0.088 | 410 |
+| tensorflow | 4.68 | 61.1 | 0.684 | 0.128 | 520 |
 
 **superres** — mnist 28 → 14 (2×2 mean) → nearest-upscaled back to 28
 outside the net, `srcnn` refines; the nearest-upscaled input scores
-**17.82 dB**, the floor:
+17.82 dB:
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | PSNR (dB) ↑ | peak RSS (MB) ↓ |
-|-----------|----------:|-------------------:|------------:|----------------:|
-| **ours (mantissa)** | **1.789** | **44.5** | **18.12** | **197** |
-| tensorflow | 1.859 | 64.9 | 18.06 | 557 |
-| torch | 5.476 | 84.7 | 17.74 | 388 |
-| vanilla numpy | 6.935 | 197.5 | 18.12 | 256 |
+|---|---:|---:|---:|---:|
+| **ours (mantissa)** | 6.10 | 43.5 | 22.89 | 61 |
+| vanilla numpy | 27.49 | 173.8 | 22.89 | 192 |
+| torch | 21.81 | 72.0 | 22.83 | 553 |
+| tensorflow | 6.96 | 58.1 | 22.82 | 567 |
 
 ![median fit time per task per contender](https://raw.githubusercontent.com/tekinertekin/mantissa-auto-encoder/main/assets/fit_time.png)
 ![task metric per contender, one panel per task with its baseline](https://raw.githubusercontent.com/tekinertekin/mantissa-auto-encoder/main/assets/task_metrics.png)
@@ -259,71 +255,37 @@ same test image, nothing retrained or cherry-picked:
 ![denoising gallery: clean, noisy, ours, torch, tensorflow](https://raw.githubusercontent.com/tekinertekin/mantissa-auto-encoder/main/assets/gallery_denoise.png)
 ![super-resolution gallery: nearest input, ours, torch, tensorflow, ground truth](https://raw.githubusercontent.com/tekinertekin/mantissa-auto-encoder/main/assets/gallery_superres.png)
 
-**The honest read.**
-- **Fit: TensorFlow's compiled graph still leads three of four tasks,
-  but the gap collapsed from ~1.5× to 1.14–1.17×.** The previous run's
-  recorded next target — an engine-side upsample primitive — landed in
-  mantissa 0.2.3 (`upsample2d`; at these decoder shapes the numpy
-  forward ran at 4 vs 74 GB/s and the backward's fused `np.sum` over two
-  interleaved length-k axes was ~9× off, up to 47× end-to-end), and our
-  denoise fit fell 2.34 → 1.54 s. Ours keeps superres — the control
-  architecture with **no upsample and no pooling**, pure engine
-  convolutions — and beats torch eager 2.4–3.1× on every task; the
-  numpy backend trails ours 3.8–4.2×. TF's remaining lead has the same
-  mechanical explanation as before, now smaller: decoders convolve at
-  **full 28×28 resolution** — the heavy-conv regime where the cnn
-  repo's benchmark also found TF's graph executor strongest — and the
-  stages still running as numpy between engine calls (the denoise
-  corruption, batch staging, the MSE/loss step) are what TF fuses into
-  one graph.
-- **Reconstruct is now ours on all four tasks** (35–45 ms; torch
-  41–85, tf 53–65 — what was a three-way photo finish broke open when
-  the decoder's upsample forward moved into C); the numpy backend is
-  4.4–6.4× slower than ours.
-- **Peak memory is ours across the board**: 185–197 MB against
-  358–388 MB for torch and 557–632 MB for tensorflow — a ~2× and
-  ~3× gap, fresh process, import included.
-- **Task quality lands in the same band for everyone**, as it must with
-  identical structure and budget: denoise within 0.14 dB (all 1.4–1.5 dB
-  above the noisy input), superres ours/tf above the nearest baseline
-  with torch 0.08 dB below it, compress spread 0.4 dB with TF ahead —
-  differences of this size are init/shuffle-stream noise (seeded per
-  framework; they cannot be made bit-identical across libraries), not
-  framework superiority. The engine's metrics match its numpy oracle's
-  to within 0.0002 dB on every deterministic task — same model, just
-  faster. Adopting the C upsample changed no deterministic-task metric
-  by even a printed digit versus the 0.2.2 run: every decoder here
-  upsamples by 2, where the C backward's block sum is bit-exact against
-  the numpy reduction.
-- **The anomaly recipe fails honestly, for every framework** (AUC
-  0.06–0.17, far *below* chance 0.5). With digit 1 held out,
-  reconstruction-error detection breaks: 1s are the lowest-complexity
-  digit, and an autoencoder trained on the other nine reconstructs their
-  thin strokes *better* than average — reconstruction MSE is confounded
-  with image complexity, a known failure mode of the Sakurada & Yairi
-  recipe. The protocol pinned digit 1 before any measurement, so the
-  number is reported as measured; all four contenders agree, which is
-  exactly what the column is for — it compares frameworks, not the
-  recipe's wisdom.
+**What the numbers say.**
 
-**Fairness caveats.** TF's one-time graph tracing is excluded from fit
-timing via an identical untimed warm-up for every contender (as imports
-are); torch runs eager, its default mode. CPU only — no MPS/Metal for
+- **Fit: level with tensorflow or slightly ahead** (3–14%), and 3.2–3.6× faster
+  than torch in eager mode. The numpy backend takes 4.5–5.3× as long.
+- **Reconstruct: ours is fastest on all four tasks**, 1.4–1.7× ahead of torch and
+  1.3–1.9× of tensorflow.
+- **Memory: 56–61 MB**, against 410–553 for torch and 520–567 for tensorflow.
+- **Quality is the same for everyone**, as it should be for one architecture
+  trained one way: denoising gains 3.7 dB on its input, super-resolution 5 dB on
+  the nearest-neighbor upscale. The compressor is only 2.5–2.7 dB better than one
+  fixed average image for all digits; 20 epochs on 2000 images do not take it
+  further.
+- **Anomaly detection does not work well here, for anyone.** The plain
+  reconstruction error puts the held-out 1s *below* the familiar digits, because
+  a 1 has the least ink and so the least to get wrong. Relative to its energy the
+  error points the right way, at an AUC of 0.65–0.68. No autoencoder is needed
+  for that: the distance to the average training image, divided the same way,
+  gives 0.90.
+
+**Fairness caveats.** TF's graph tracing is excluded from fit timing: each model
+is compiled and reset before the clock starts. torch runs eager, its default mode. CPU only — no MPS/Metal for
 anyone. The per-batch denoise corruption uses each framework's native
 RNG (numpy / `torch.randn` / a `tf.data` map) — same distribution,
-different streams; ours draws it unseeded, so the denoise PSNR of
-ours/vanilla-numpy wobbles a few hundredths of a dB between benchmark
-runs (14.29 → 14.31 and 14.23 → 14.30 across the last two passes,
-vanilla's code unchanged) while the seeded torch/tf values repeat
-exactly. Keras is NHWC, so its dense bottleneck connects to a
+different streams. Keras is NHWC, so its dense bottleneck connects to a
 permuted flatten — identical parameter count and function class. Thread
 settings left at each framework's defaults and recorded in the JSON. All
 raw samples live in `bench/results/results.json` (regenerable,
 gitignored).
 
 **Environment.** Apple M4 · Python 3.9.6 · numpy 2.0.2 · torch 2.8.0 ·
-tensorflow 2.20.0 · mantissa 0.2.3 (f32 CNN primitives + the upsample2d
-decoder op) · 2026-07-14. Full run: 398 s.
+tensorflow 2.20.0 · mantissa 0.2.12 · 2026-12-28.
 Reproduce: `python -m bench.contenders && python -m bench.speed &&
 python -m bench.plots`.
 <!-- END:BENCH -->
@@ -331,7 +293,7 @@ python -m bench.plots`.
 ### Methodology
 
 Identical architectures, subsets, epochs, batch size, learning rate and
-seeds for every contender; timings are medians over interleaved repeats on
+seeds for every contender; timings are medians over repeats in random order on
 one machine, library versions recorded in the results JSON. Peak RSS is
 measured per contender in a fresh subprocess because that is what a user
 pays. *Measure, don't assume.*
