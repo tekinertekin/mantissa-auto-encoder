@@ -8,7 +8,7 @@ Figures (matplotlib, no seaborn, one chart per file):
   assets/task_metrics.png      the task metric per contender — mixed units
                                (PSNR dB / ROC-AUC), so one panel per task,
                                each with its honest baseline drawn in
-                               (noisy input, nearest upscale, AUC chance)
+                               (noisy input, nearest upscale, average image)
   assets/peak_rss.png          peak RSS per (task, contender), fresh-process
   assets/gallery_denoise.png   clean | noisy | ours | torch | tf — one fixed
                                test image through the benchmarked models
@@ -161,12 +161,12 @@ def plot_fit_time(res):
     _save(fig, "fit_time.png")
 
 
-# Honest baseline per task panel: (label, value-key in the metric extras,
-# or a literal for AUC chance).
+# Baseline per task panel: (label, value-key in the metric extras).
 _BASELINES = {
     "denoise": ("noisy input", "noisy_input_psnr_db"),
     "superres": ("nearest upscale", "nearest_baseline_psnr_db"),
-    "anomaly": ("chance (0.5)", 0.5),
+    "compress": ("average image", "average_image_psnr_db"),
+    "anomaly": ("average image", "average_image_auc"),
 }
 
 
@@ -190,7 +190,7 @@ def plot_task_metrics(res):
         base = _BASELINES.get(task)
         if base is not None:
             label, key = base
-            val = key if isinstance(key, float) else row[contenders[0]][key]
+            val = row[contenders[0]][key]
             ax.axhline(val, color=INK2, linewidth=1.0, linestyle="--",
                        zorder=2)
             ax.annotate(label, (0.02, val), xycoords=("axes fraction", "data"),
@@ -208,7 +208,7 @@ def plot_task_metrics(res):
         if unit == "auc":
             ax.set_ylim(0, 1.0)
     fig.suptitle("Task metrics on the held-out test subset — dashed = the "
-                 "baseline the model must beat", color=INK, fontsize=12,
+                 "baseline without a network", color=INK, fontsize=12,
                  fontweight="bold", x=0.005, ha="left")
     fig.text(0.005, 0.905, _short_env(res["env"]), fontsize=8, color=INK2)
     fig.tight_layout(rect=(0, 0, 1, 0.88))
