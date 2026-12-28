@@ -108,7 +108,9 @@ def _load_idx_pair(images_path: Path, labels_path: Path):
 
 def _to_f01(X):
     """uint8 [0,255] NCHW -> C-contiguous float32 [0,1]."""
-    return np.ascontiguousarray(X.astype(np.float32) / 255.0)
+    X = np.ascontiguousarray(X, dtype=np.float32)
+    X /= 255.0
+    return X
 
 
 def _require_paths(name: str):

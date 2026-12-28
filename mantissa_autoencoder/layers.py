@@ -2,8 +2,7 @@
 
 Same contract as :mod:`mantissa_nn.layers` (whose ``Layer`` base these
 subclass): ``build(in_shape, rng) -> out_shape``, ``forward``/``backward``
-taking a backend object, scratch allocated once per batch shape and reused
-across batches and epochs, ``step`` a no-op (both layers are parameter-free).
+taking a backend object, scratch following that module's rules, ``step`` a no-op (both layers are parameter-free).
 
 Reshape is a pure view either way and always stays in numpy. Upsample2D is
 memory-bound (nearest-neighbor does zero arithmetic per output element), and
@@ -61,31 +60,27 @@ class Upsample2D(Layer):
         self.out_shape = (c, h * self.scale, w * self.scale)
         return self.out_shape
 
-    def _alloc(self, n):
-        return {"Y": np.empty((n,) + self.out_shape, dtype=np.float32),
-                "dX": np.empty((n,) + self.in_shape, dtype=np.float32)}
-
-    def forward(self, X, backend):
+    def forward(self, X, backend, train: bool = True):
         n = X.shape[0]
-        s = self._bufs(n)
         c, h, w = self.in_shape
         k = self.scale
+        Y = (self._y if train else self._infer).get((n,) + self.out_shape)
         if hasattr(backend, "upsample2d"):
-            backend.upsample2d(X, s["Y"], n, c, h, w, k)
+            backend.upsample2d(X, Y, n, c, h, w, k)
         else:
-            s["Y"].reshape(n, c, h, k, w, k)[...] = X[:, :, :, None, :, None]
-        return s["Y"]
+            Y.reshape(n, c, h, k, w, k)[...] = X[:, :, :, None, :, None]
+        return Y
 
     def backward(self, dY, backend, need_dx: bool = True):
         n = dY.shape[0]
-        s = self._bufs(n)
         c, h, w = self.in_shape
         k = self.scale
+        dX = self._dx.get((n,) + self.in_shape)
         if hasattr(backend, "upsample2d_backward"):
-            backend.upsample2d_backward(dY, s["dX"], n, c, h, w, k)
+            backend.upsample2d_backward(dY, dX, n, c, h, w, k)
         else:
-            np.sum(dY.reshape(n, c, h, k, w, k), axis=(3, 5), out=s["dX"])
-        return s["dX"]
+            np.sum(dY.reshape(n, c, h, k, w, k), axis=(3, 5), out=dX)
+        return dX
 
 
 class Reshape(Layer):
@@ -93,6 +88,8 @@ class Reshape(Layer):
     Dense bottleneck and the convolutional decoder (Flatten's inverse, with
     the target spelled out). A view both ways on contiguous buffers — no
     copies, no scratch, no parameters."""
+
+    is_view = True
 
     def __init__(self, shape):
         super().__init__()
@@ -108,7 +105,7 @@ class Reshape(Layer):
         self.out_shape = self.shape
         return self.out_shape
 
-    def forward(self, X, backend):
+    def forward(self, X, backend, train: bool = True):
         return X.reshape((X.shape[0],) + self.shape)
 
     def backward(self, dY, backend, need_dx: bool = True):

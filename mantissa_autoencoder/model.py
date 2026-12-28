@@ -8,14 +8,13 @@ swapped for a regression loss):
   :func:`mse_loss_grad`). The loss is memory-bound (one subtract, one
   multiply-accumulate over the batch), so numpy is the right tool; the
   convolution compute on both sides of it still runs in the C engine.
-- Memory: mini-batch input/target staging buffers are allocated once per
-  fit (one set for full batches, one for the epoch tail) and refilled with
-  ``np.take(..., out=...)``; layer scratch is allocated once per batch shape
-  (see mantissa_nn.layers / mantissa_autoencoder.layers). Steady-state
-  training does no per-batch allocation.
+- Memory: one mini-batch of staging, refilled in place; the epoch's last,
+  shorter batch is a view of it. Layer scratch follows the rules in
+  :mod:`mantissa_nn.layers`. Steady-state training allocates nothing.
 
-Denoising: ``fit(X, noise=...)`` applies the callable to the *input* batch
-only — corrupt the input, reconstruct the clean target. That is the whole
+Denoising: ``fit(X, noise=0.3)`` adds Gaussian noise of that standard
+deviation, clipped to [0, 1], to the *input* batch only — corrupt the input,
+reconstruct the clean target. A callable does any other corruption. That is the whole
 denoising-autoencoder recipe (Vincent, Larochelle, Bengio & Manzagol, 2008,
 "Extracting and Composing Robust Features with Denoising Autoencoders",
 *ICML*).
@@ -25,14 +24,16 @@ every layer primitive in the C engine (via a per-model Session when the
 engine offers one) and raises with the exact fix command when the engine is
 missing; ``backend="numpy"`` is the pure-numpy reference oracle.
 
-Data contract: X (and target, when given) is NCHW float32; the datasets
-module gives [0, 1].
+Data contract: X (and target, when given) is NCHW, float32 or uint8 images;
+the latter stay uint8 in memory and are divided by 255 batch by batch.
 """
 from __future__ import annotations
 
 import numpy as np
 
 from mantissa_nn import _numpy_backend
+from mantissa_nn.batches import as_samples, check_finite, gather, infer
+from mantissa_nn.layers import Scratch, share_scratch
 from mantissa_cnn._engine import cnn_engine   # CNN feature gate: this model uses Conv2D
 
 __all__ = ["Autoencoder", "mse_loss_grad"]
@@ -49,6 +50,21 @@ def mse_loss_grad(Y, T, dY):
     loss = float(np.vdot(dY, dY)) / Y.size
     dY *= np.float32(2.0 / Y.size)
     return loss
+
+
+class _GaussianNoise:
+    """x + N(0, sigma^2), clipped to [0, 1], into one reused buffer."""
+
+    def __init__(self, sigma, rng):
+        self._sigma, self._rng = np.float32(sigma), rng
+        self._out = Scratch()
+
+    def __call__(self, x):
+        out = self._out.get(x.shape)
+        self._rng.standard_normal(out=out, dtype=np.float32)
+        out *= self._sigma
+        out += x
+        return np.clip(out, 0.0, 1.0, out=out)
 
 
 class Autoencoder:
@@ -115,6 +131,7 @@ class Autoencoder:
             raise ValueError(f"decoder output must be an image (c, h, w), "
                              f"got shape {shape}")
         self.out_shape_ = shape
+        share_scratch(self.layers)
         self._built = True
         return self
 
@@ -145,9 +162,10 @@ class Autoencoder:
         target defaults to X (plain / denoising autoencoder); pass a
         different array for input->output tasks (e.g. super-resolution:
         X = upscaled low-res, target = the original).
-        noise, if given, is a callable applied to the INPUT mini-batch only
-        (the target stays clean) — e.g.
-        ``lambda x: tasks.add_gaussian_noise(x, 0.3)``.
+        noise corrupts the INPUT mini-batch only (the target stays clean). A
+        number is the standard deviation of Gaussian noise, drawn from the
+        model's seed and clipped to [0, 1]; a callable takes the clean batch
+        and returns the corrupted one, with whatever randomness it brings.
         """
         X = self._check(X, name="X")
         n = len(X)
@@ -164,27 +182,30 @@ class Autoencoder:
                              f"pass an explicit target")
         if len(T) != n:
             raise ValueError(f"X has {n} samples but target has {len(T)}")
+        check_finite(X)
+        if T is not X:
+            check_finite(T, "target")
 
         backend = self._backend
         bs = min(int(batch_size), n)
         layers = self.layers
         self.history_ = {"loss": []}
 
-        # Per-fit staging buffers, refilled in place every batch: one set for
-        # full batches, one for the epoch tail. When the target is X itself
-        # and the input is not corrupted, the target buffer aliases the input
-        # buffer — same values, zero extra staging memory.
+        # Staging, refilled in place every batch. The epoch's last batch may be
+        # shorter; it gets views of the same memory. When the target is X
+        # itself and the input is not corrupted, both share one buffer.
         tail = n % bs
         own_target = target is not None or noise is not None
 
-        def alloc(m):
-            xb = np.empty((m,) + self.in_shape_, dtype=np.float32)
-            tb = (np.empty((m,) + self.out_shape_, dtype=np.float32)
-                  if own_target else xb)
-            return xb, tb, np.empty((m,) + self.out_shape_, dtype=np.float32)
-
-        Xb, Tb, dY = alloc(bs)
-        Xt, Tt, dYt = alloc(tail) if tail else (None, None, None)
+        Xb = np.empty((bs,) + self.in_shape_, dtype=np.float32)
+        Tb = (np.empty((bs,) + self.out_shape_, dtype=np.float32)
+              if own_target else Xb)
+        dY = np.empty((bs,) + self.out_shape_, dtype=np.float32)
+        Xt, dYt = Xb[:tail], dY[:tail]
+        Tt = Tb[:tail] if own_target else Xt
+        if noise is not None:
+            corrupt = noise if callable(noise) else _GaussianNoise(
+                float(noise), np.random.default_rng([self.seed, 1]))
 
         for epoch in range(int(epochs)):
             order = self._rng.permutation(n)
@@ -193,11 +214,13 @@ class Autoencoder:
                 idx = order[start:start + bs]
                 nb = len(idx)
                 bx, bt, bd = (Xb, Tb, dY) if nb == bs else (Xt, Tt, dYt)
-                np.take(X, idx, axis=0, out=bx)
+                gather(X, idx, bx)
                 if bt is not bx:
-                    np.take(T, idx, axis=0, out=bt)
+                    gather(T, idx, bt)
 
-                out = noise(bx) if noise is not None else bx
+                out = bx
+                if noise is not None:
+                    out = np.ascontiguousarray(corrupt(bx), dtype=np.float32)
                 for layer in layers:
                     out = layer.forward(out, backend)
 
@@ -237,25 +260,19 @@ class Autoencoder:
 
     # -- internals ---------------------------------------------------------------
 
-    def _run(self, layers, X, out_shape, chunk: int = 256):
-        out = np.empty((len(X),) + out_shape, dtype=np.float32)
-        for s in range(0, len(X), chunk):
-            h = X[s:s + chunk]                 # contiguous slice view, no copy
-            for layer in layers:
-                h = layer.forward(h, self._backend)
-            out[s:s + chunk] = h               # copy out: layer scratch is reused
-        return out
+    def _run(self, layers, X, out_shape, chunk=None):
+        return infer(layers, X, out_shape, self._backend, chunk)
 
     def _require_built(self):
         if not self._built:
             raise RuntimeError("model has no parameters — call build(in_shape) or fit() first")
 
     def _check(self, A, expect=None, name="X"):
-        A = np.ascontiguousarray(A, dtype=np.float32)
+        A = as_samples(A, uint8_images=name != "Z")
         want_ndim = 1 + (len(expect) if expect is not None else 3)
         if A.ndim != want_ndim:
             raise ValueError(f"{name} must have shape (n,) + {expect or '(c, h, w)'} "
-                             f"float32, got ndim={A.ndim}")
+                             f", got ndim={A.ndim}")
         if expect is not None and tuple(A.shape[1:]) != tuple(expect):
             raise ValueError(f"{name} has sample shape {tuple(A.shape[1:])}, "
                              f"expected {tuple(expect)}")

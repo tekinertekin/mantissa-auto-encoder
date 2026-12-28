@@ -15,7 +15,7 @@ def _engine_ready() -> bool:
     try:
         eng.cnn_engine()
         return True
-    except Exception:
+    except (ImportError, OSError):       # absent; too old is a real failure
         return False
 
 
@@ -178,3 +178,48 @@ def test_backend_parity_two_training_steps():
                 assert np.allclose(getattr(la, attr), getattr(lb, attr),
                                    rtol=1e-4, atol=1e-5), type(la).__name__
     assert np.allclose(a.reconstruct(X), b.reconstruct(X), rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.skipif(not _engine_ready(),
+                    reason="mantissa engine with CNN primitives not available")
+@pytest.mark.parametrize("zoo", ["denoise_ae", "bottleneck_ae", "srcnn"])
+def test_backend_parity_of_the_zoo(zoo):
+    """The real architectures at batch 32, where the engine uses threads."""
+    from mantissa_autoencoder import models
+    X = np.random.default_rng(0).random((40, 1, 28, 28), dtype=np.float32)
+    a, b = (getattr(models, zoo)(backend=k).fit(X, epochs=1, lr=0.05)
+            for k in ("mantissa", "numpy"))
+    assert np.allclose(a.history_["loss"], b.history_["loss"], rtol=1e-4)
+    assert np.allclose(a.reconstruct(X), b.reconstruct(X), atol=1e-4)
+
+
+def test_noise_level_is_seeded():
+    X = stripe_images(n=20)
+    a, b = (tiny_ae(backend="numpy").fit(X, epochs=2, batch_size=8, noise=0.3)
+            for _ in range(2))
+    clean = tiny_ae(backend="numpy").fit(X, epochs=2, batch_size=8)
+    assert a.history_ == b.history_
+    assert a.history_ != clean.history_
+
+
+def test_noise_callable_may_return_float64():
+    X = stripe_images(n=8)
+    tiny_ae(backend="numpy").fit(X, epochs=1, noise=lambda x: x + np.full(x.shape, 0.1))
+
+
+def test_uint8_images_train_like_scaled_floats():
+    X = np.random.default_rng(0).integers(0, 256, (20, 1, 8, 8), dtype=np.uint8)
+    F = X.astype(np.float32) / 255.0
+    a = tiny_ae(backend="numpy").fit(X, epochs=2, batch_size=8)
+    b = tiny_ae(backend="numpy").fit(F, epochs=2, batch_size=8)
+    assert a.history_ == b.history_
+    assert np.array_equal(a.reconstruct(X), b.reconstruct(F))
+
+
+def test_fit_rejects_nan():
+    X = stripe_images(n=8).copy()
+    X[2, 0, 0, 0] = np.nan
+    with pytest.raises(ValueError, match="X contains nan"):
+        tiny_ae(backend="numpy").fit(X)
+    with pytest.raises(ValueError, match="target contains nan"):
+        tiny_ae(backend="numpy").fit(stripe_images(n=8), target=X)
