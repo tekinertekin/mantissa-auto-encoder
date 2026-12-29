@@ -139,7 +139,9 @@ def load(name: str):
     float32 in [0, 1], int32 labels. Never downloads: raises FileNotFoundError
     with the exact fix command if any file is missing."""
     Xtr, ytr, Xte, yte = _load_u8(name)
-    return _to_f01(Xtr), ytr, _to_f01(Xte), yte
+    Xtr = _to_f01(Xtr)              # one at a time: each frees its uint8 source
+    Xte = _to_f01(Xte)
+    return Xtr, ytr, Xte, yte
 
 
 def subset(name: str, n_train: int, n_test: int, seed: int = 0):
