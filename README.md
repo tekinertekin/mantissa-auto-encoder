@@ -265,14 +265,16 @@ same test image, nothing retrained or cherry-picked:
 - **Quality is the same for everyone**, as it should be for one architecture
   trained one way: denoising gains 3.7 dB on its input, super-resolution 5 dB on
   the nearest-neighbor upscale. The compressor is only 2.5–2.7 dB better than one
-  fixed average image for all digits; 20 epochs on 2000 images do not take it
-  further.
+  fixed average image for all digits, and PCA with as many code values (32, not
+  quantized) reaches 18.0 dB. 20 epochs of plain SGD with momentum leave it at the
+  level of PCA with eight.
 - **Anomaly detection does not work well here, for anyone.** The plain
   reconstruction error puts the held-out 1s *below* the familiar digits, because
   a 1 has the least ink and so the least to get wrong. Relative to its energy the
-  error points the right way, at an AUC of 0.65–0.68. No autoencoder is needed
-  for that: the distance to the average training image, divided the same way,
-  gives 0.90.
+  error points the right way, at an AUC of 0.65–0.68. The
+  distance to the average training image, divided the same way, does better on
+  this digit (0.90) but is no general answer: with each digit held out in turn it
+  averages 0.57.
 
 **Fairness caveats.** TF's graph tracing is excluded from fit timing: each model
 is compiled and reset before the clock starts. torch runs eager, its default mode. CPU only — no MPS/Metal for
