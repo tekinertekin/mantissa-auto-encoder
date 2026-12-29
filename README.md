@@ -39,6 +39,7 @@ on — ⭐ marks where you are, and every other name links to its repo.
       - [mantissa-interpret](https://github.com/tekinertekin/mantissa-interpret) — CNN interpretability (occlusion, saliency, Grad-CAM)
       - [mantissa-embed](https://github.com/tekinertekin/mantissa-embed) — CNN metric learning (image embeddings for similarity & retrieval)
     - [mantissa-mlp](https://github.com/tekinertekin/mantissa-mlp) — multilayer perceptrons, fully-connected nets
+    - [mantissa-rnn](https://github.com/tekinertekin/mantissa-rnn) — a simple recurrent network for sequences
 
 
 ## Install
@@ -207,10 +208,10 @@ test input scores 12.77 dB against clean, the average training image 10.66:
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | PSNR (dB) ↑ | peak RSS (MB) ↓ |
 |---|---:|---:|---:|---:|
-| **ours (mantissa)** | 4.73 | 29.0 | 16.46 | 58 |
-| vanilla numpy | 25.07 | 196.6 | 16.46 | 159 |
-| torch | 15.85 | 41.6 | 16.49 | 448 |
-| tensorflow | 5.12 | 52.9 | 16.52 | 545 |
+| **ours (mantissa)** | 3.32 | 21.2 | 16.46 | 59 |
+| vanilla numpy | 25.27 | 199.1 | 16.46 | 148 |
+| torch | 16.60 | 47.2 | 16.49 | 439 |
+| tensorflow | 5.14 | 54.5 | 16.52 | 590 |
 
 **compress** — mnist through a 32-float code, then uint8-quantized: 32
 code bytes + an 8-byte range header = 40 B/image vs the 784-byte uint8
@@ -218,10 +219,10 @@ original, **19.6×**. The average training image scores 11.69 dB:
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | PSNR @ 19.6× (dB) ↑ | peak RSS (MB) ↓ |
 |---|---:|---:|---:|---:|
-| **ours (mantissa)** | 5.04 | 33.0 | 14.39 | 56 |
-| vanilla numpy | 25.59 | 210.7 | 14.39 | 151 |
-| torch | 16.05 | 48.8 | 14.19 | 434 |
-| tensorflow | 5.37 | 60.1 | 14.39 | 533 |
+| **ours (mantissa)** | 3.77 | 24.4 | 14.39 | 60 |
+| vanilla numpy | 26.69 | 215.0 | 14.39 | 147 |
+| torch | 16.90 | 48.3 | 14.19 | 430 |
+| tensorflow | 5.36 | 59.7 | 14.39 | 583 |
 
 **anomaly** — mnist, digit 1 held out of training (1800 fit samples),
 held-out 1s positive. The score is the reconstruction error, divided by the
@@ -229,10 +230,10 @@ image's energy or plain:
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | AUC, relative ↑ | AUC, plain | peak RSS (MB) ↓ |
 |---|---:|---:|---:|---:|---:|
-| **ours (mantissa)** | 4.54 | 33.0 | 0.650 | 0.106 | 60 |
-| vanilla numpy | 22.71 | 217.5 | 0.651 | 0.107 | 149 |
-| torch | 14.42 | 46.7 | 0.647 | 0.088 | 410 |
-| tensorflow | 4.68 | 61.1 | 0.684 | 0.128 | 520 |
+| **ours (mantissa)** | 3.39 | 22.4 | 0.650 | 0.106 | 52 |
+| vanilla numpy | 24.18 | 201.8 | 0.651 | 0.107 | 147 |
+| torch | 14.89 | 42.3 | 0.647 | 0.088 | 450 |
+| tensorflow | 5.20 | 55.5 | 0.684 | 0.128 | 587 |
 
 **superres** — mnist 28 → 14 (2×2 mean) → nearest-upscaled back to 28
 outside the net, `srcnn` refines; the nearest-upscaled input scores
@@ -240,10 +241,10 @@ outside the net, `srcnn` refines; the nearest-upscaled input scores
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | PSNR (dB) ↑ | peak RSS (MB) ↓ |
 |---|---:|---:|---:|---:|
-| **ours (mantissa)** | 6.10 | 43.5 | 22.89 | 61 |
-| vanilla numpy | 27.49 | 173.8 | 22.89 | 192 |
-| torch | 21.81 | 72.0 | 22.83 | 553 |
-| tensorflow | 6.96 | 58.1 | 22.82 | 567 |
+| **ours (mantissa)** | 4.43 | 32.4 | 22.89 | 66 |
+| vanilla numpy | 27.82 | 171.9 | 22.89 | 188 |
+| torch | 21.76 | 71.8 | 22.83 | 592 |
+| tensorflow | 6.98 | 57.4 | 22.82 | 632 |
 
 ![median fit time per task per contender](https://raw.githubusercontent.com/tekinertekin/mantissa-auto-encoder/main/assets/fit_time.png)
 ![task metric per contender, one panel per task with its baseline](https://raw.githubusercontent.com/tekinertekin/mantissa-auto-encoder/main/assets/task_metrics.png)
@@ -257,11 +258,10 @@ same test image, nothing retrained or cherry-picked:
 
 **What the numbers say.**
 
-- **Fit: level with tensorflow or slightly ahead** (3–14%), and 3.2–3.6× faster
-  than torch in eager mode. The numpy backend takes 4.5–5.3× as long.
-- **Reconstruct: ours is fastest on all four tasks**, 1.4–1.7× ahead of torch and
-  1.3–1.9× of tensorflow.
-- **Memory: 56–61 MB**, against 410–553 for torch and 520–567 for tensorflow.
+- **Fit: ours is fastest on all four tasks**, 1.4–1.6× ahead of tensorflow and
+  4.4–5.0× of torch in eager mode. The numpy backend takes 6.3–7.6× as long.
+- **Reconstruct: the same**, 1.9–2.2× ahead of torch and 1.8–2.6× of tensorflow.
+- **Memory: 52–66 MB**, against 430–592 for torch and 583–632 for tensorflow.
 - **Quality is the same for everyone**, as it should be for one architecture
   trained one way: denoising gains 3.7 dB on its input, super-resolution 5 dB on
   the nearest-neighbor upscale. The compressor is only 2.5–2.7 dB better than one
@@ -291,7 +291,7 @@ raw samples live in `bench/results/results.json` (regenerable,
 gitignored).
 
 **Environment.** Apple M4 · Python 3.9.6 · numpy 2.0.2 · torch 2.8.0 ·
-tensorflow 2.20.0 · mantissa 0.2.12 · 2026-12-28.
+tensorflow 2.20.0 · mantissa 0.2.12 · 2026-12-29.
 Reproduce: `python -m bench.contenders && python -m bench.speed &&
 python -m bench.plots`.
 <!-- END:BENCH -->
