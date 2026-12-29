@@ -230,3 +230,8 @@ def test_momentum_speeds_up_learning():
     plain = tiny_ae().fit(X, epochs=3, lr=0.01)
     fast = tiny_ae().fit(X, epochs=3, lr=0.01, momentum=0.9)
     assert fast.history_["loss"][-1] < plain.history_["loss"][-1]
+
+
+def test_divergence_is_an_error():
+    with np.errstate(all="ignore"), pytest.raises(ValueError, match="diverged"):
+        tiny_ae().fit(stripe_images(), epochs=5, lr=1e10)
