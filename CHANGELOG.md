@@ -6,7 +6,7 @@ deliberately not done.
 
 ---
 
-## v0.2.0 — unreleased
+## v0.2.0 (December 29, 2026)
 
 - Memory added by one epoch plus `reconstruct` on 1000 images: `denoise_ae`
   166 -> 21 MiB, `bottleneck_ae` 46 -> 2, `srcnn` 120 -> 10. Same bits out.
