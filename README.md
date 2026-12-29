@@ -208,10 +208,10 @@ test input scores 12.77 dB against clean, the average training image 10.66:
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | PSNR (dB) ↑ | peak RSS (MB) ↓ |
 |---|---:|---:|---:|---:|
-| **ours (mantissa)** | 3.32 | 21.2 | 16.46 | 59 |
-| vanilla numpy | 25.27 | 199.1 | 16.46 | 148 |
-| torch | 16.60 | 47.2 | 16.49 | 439 |
-| tensorflow | 5.14 | 54.5 | 16.52 | 590 |
+| **ours (mantissa)** | 2.02 | 12.2 | 16.46 | 58 |
+| vanilla numpy | 26.23 | 197.3 | 16.46 | 150 |
+| torch | 16.60 | 43.6 | 16.49 | 467 |
+| tensorflow | 5.57 | 53.5 | 16.52 | 600 |
 
 **compress** — mnist through a 32-float code, then uint8-quantized: 32
 code bytes + an 8-byte range header = 40 B/image vs the 784-byte uint8
@@ -219,10 +219,10 @@ original, **19.6×**. The average training image scores 11.69 dB:
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | PSNR @ 19.6× (dB) ↑ | peak RSS (MB) ↓ |
 |---|---:|---:|---:|---:|
-| **ours (mantissa)** | 3.77 | 24.4 | 14.39 | 60 |
-| vanilla numpy | 26.69 | 215.0 | 14.39 | 147 |
-| torch | 16.90 | 48.3 | 14.19 | 430 |
-| tensorflow | 5.36 | 59.7 | 14.39 | 583 |
+| **ours (mantissa)** | 2.09 | 13.1 | 14.39 | 58 |
+| vanilla numpy | 27.19 | 198.6 | 14.39 | 158 |
+| torch | 16.04 | 41.5 | 14.19 | 476 |
+| tensorflow | 5.31 | 55.0 | 14.39 | 597 |
 
 **anomaly** — mnist, digit 1 held out of training (1800 fit samples),
 held-out 1s positive. The score is the reconstruction error, divided by the
@@ -230,10 +230,10 @@ image's energy or plain:
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | AUC, relative ↑ | AUC, plain | peak RSS (MB) ↓ |
 |---|---:|---:|---:|---:|---:|
-| **ours (mantissa)** | 3.39 | 22.4 | 0.650 | 0.106 | 52 |
-| vanilla numpy | 24.18 | 201.8 | 0.651 | 0.107 | 147 |
-| torch | 14.89 | 42.3 | 0.647 | 0.088 | 450 |
-| tensorflow | 5.20 | 55.5 | 0.684 | 0.128 | 587 |
+| **ours (mantissa)** | 1.87 | 13.1 | 0.650 | 0.106 | 58 |
+| vanilla numpy | 22.27 | 196.7 | 0.651 | 0.107 | 157 |
+| torch | 14.17 | 41.5 | 0.647 | 0.088 | 473 |
+| tensorflow | 4.49 | 54.7 | 0.684 | 0.128 | 586 |
 
 **superres** — mnist 28 → 14 (2×2 mean) → nearest-upscaled back to 28
 outside the net, `srcnn` refines; the nearest-upscaled input scores
@@ -241,10 +241,10 @@ outside the net, `srcnn` refines; the nearest-upscaled input scores
 
 | contender | fit (s) ↓ | reconstruct (ms) ↓ | PSNR (dB) ↑ | peak RSS (MB) ↓ |
 |---|---:|---:|---:|---:|
-| **ours (mantissa)** | 4.43 | 32.4 | 22.89 | 66 |
-| vanilla numpy | 27.82 | 171.9 | 22.89 | 188 |
-| torch | 21.76 | 71.8 | 22.83 | 592 |
-| tensorflow | 6.98 | 57.4 | 22.82 | 632 |
+| **ours (mantissa)** | 2.39 | 16.4 | 22.89 | 65 |
+| vanilla numpy | 31.88 | 172.2 | 22.89 | 201 |
+| torch | 22.09 | 72.3 | 22.83 | 392 |
+| tensorflow | 7.65 | 57.3 | 22.82 | 627 |
 
 ![median fit time per task per contender](https://raw.githubusercontent.com/tekinertekin/mantissa-auto-encoder/main/assets/fit_time.png)
 ![task metric per contender, one panel per task with its baseline](https://raw.githubusercontent.com/tekinertekin/mantissa-auto-encoder/main/assets/task_metrics.png)
@@ -258,10 +258,14 @@ same test image, nothing retrained or cherry-picked:
 
 **What the numbers say.**
 
-- **Fit: ours is fastest on all four tasks**, 1.4–1.6× ahead of tensorflow and
-  4.4–5.0× of torch in eager mode. The numpy backend takes 6.3–7.6× as long.
-- **Reconstruct: the same**, 1.9–2.2× ahead of torch and 1.8–2.6× of tensorflow.
-- **Memory: 52–66 MB**, against 430–592 for torch and 583–632 for tensorflow.
+- **Fit: ours is fastest on all four tasks**, 2.4–3.2× ahead of tensorflow and
+  7.6–9.3× of torch in eager mode. The numpy backend takes 12–13× as long.
+- **Reconstruct: the same**, 3.2–4.4× ahead of torch and 3.5–4.4× of tensorflow.
+- **These are numbers for an M4**, where mantissa-core runs the larger layers on the
+  [matrix unit](https://github.com/tekinertekin/mantissa#the-matrix-unit-arm-sme2).
+  Without it the lead over tensorflow was 1.4–1.6×, so expect smaller margins on
+  other machines.
+- **Memory: 58–65 MB**, against 392–476 for torch and 586–627 for tensorflow.
 - **Quality is the same for everyone**, as it should be for one architecture
   trained one way: denoising gains 3.7 dB on its input, super-resolution 5 dB on
   the nearest-neighbor upscale. The compressor is only 2.5–2.7 dB better than one
