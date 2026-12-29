@@ -18,8 +18,8 @@ three-model zoo, and helpers for the four tasks autoencoders are classically
 used for — denoising, compression, anomaly detection, super-resolution.
 
 Deliberately minimal, like the rest of the family: NCHW images (float32, or
-uint8 to save memory), pixel MSE, SGD with optional momentum. No autograd graph,
-no optimizer zoo. The convolutions and the nearest-neighbor upsample run in C on
+uint8 to save memory), pixel MSE, SGD with optional momentum or Adam. No autograd
+graph. The convolutions and the nearest-neighbor upsample run in C on
 zero-copy float32 buffers; the loss is memory-bound array movement and stays in
 numpy. Scratch memory is allocated once and reused, and only what the backward
 pass needs is kept: training `denoise_ae` for an epoch and reconstructing 1000
@@ -75,7 +75,7 @@ ae = models.denoise_ae()                 # C engine; backend="numpy" also works
 print(ae.summary())
 
 # the denoising recipe: corrupt the INPUT, reconstruct the clean target
-ae.fit(X_train, epochs=5, batch_size=32, lr=0.01, momentum=0.9,
+ae.fit(X_train, epochs=5, batch_size=32, lr=0.003, optimizer="adam",
        noise=0.3, verbose=True)
 
 noisy = tasks.add_gaussian_noise(X_test, sigma=0.3)
@@ -268,6 +268,10 @@ same test image, nothing retrained or cherry-picked:
   fixed average image for all digits, and PCA with as many code values (32, not
   quantized) reaches 18.0 dB. 20 epochs of plain SGD with momentum leave it at the
   level of PCA with eight.
+- **Adam gets further in the same 20 epochs**: 17.5 dB instead of 14.3 for the
+  compressor, 17.7 instead of 16.5 for denoising (`optimizer="adam", lr=0.003`,
+  means of three and two seeds). The table stays with SGD, which every framework
+  here computes the same way.
 - **Anomaly detection does not work well here, for anyone.** The plain
   reconstruction error puts the held-out 1s *below* the familiar digits, because
   a 1 has the least ink and so the least to get wrong. Relative to its energy the

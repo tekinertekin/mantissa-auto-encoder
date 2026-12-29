@@ -34,7 +34,8 @@ import numpy as np
 from mantissa_nn import _numpy_backend
 from mantissa_nn.batches import (as_samples, check_diverged, check_finite, gather,
                                  infer)
-from mantissa_nn.layers import Scratch, forget_momentum, share_scratch
+from mantissa_nn.layers import Scratch, share_scratch
+from mantissa_nn.optim import make_optimizer
 from mantissa_cnn._engine import cnn_engine   # CNN feature gate: this model uses Conv2D
 
 __all__ = ["Autoencoder", "mse_loss_grad"]
@@ -158,7 +159,8 @@ class Autoencoder:
 
     def fit(self, X, target=None, epochs: int = 10, batch_size: int = 32,
             lr: float = 0.01, noise=None, verbose: bool = False,
-            momentum: float = 0.0):
+            momentum: float = 0.0,
+            optimizer: str = "sgd"):
         """Train with MSE between the reconstruction and ``target``.
 
         target defaults to X (plain / denoising autoencoder); pass a
@@ -169,6 +171,7 @@ class Autoencoder:
         model's seed and clipped to [0, 1]; a callable takes the clean batch
         and returns the corrupted one, with whatever randomness it brings.
         momentum=0.9 is worth having: these networks are slow to start.
+        optimizer="adam" with lr=0.003 gets further still in the same epochs.
         """
         X = self._check(X, name="X")
         n = len(X)
@@ -210,7 +213,7 @@ class Autoencoder:
             corrupt = noise if callable(noise) else _GaussianNoise(
                 float(noise), np.random.default_rng([self.seed, 1]))
 
-        forget_momentum(layers)
+        opt = make_optimizer(optimizer, layers, lr, momentum)
         for epoch in range(int(epochs)):
             order = self._rng.permutation(n)
             loss_sum = 0.0
@@ -233,15 +236,14 @@ class Autoencoder:
                 grad = bd
                 for i in range(len(layers) - 1, -1, -1):
                     grad = layers[i].backward(grad, backend, need_dx=i > 0)
-                for layer in layers:           # after ALL grads: dX of layer i
-                    layer.step(backend, lr, momentum)    # needs its old params
+                opt.step(backend)      # after all gradients: dX needs the old weights
 
             check_diverged(loss_sum, layers, lr)
             self.history_["loss"].append(loss_sum / n)
             if verbose:
                 print(f"epoch {epoch + 1}/{epochs}  "
                       f"loss {self.history_['loss'][-1]:.6f}")
-        forget_momentum(layers)
+        opt.close()
         return self
 
     # -- inference --------------------------------------------------------------

@@ -13,6 +13,9 @@ deliberately not done.
 - `fit(..., momentum=0.9)`. Without it these networks need far more epochs: the
   compression model was worse than the average training image after the five the
   benchmark used to run.
+- `fit(..., optimizer="adam")`: with lr 0.003 the compression model reaches
+  17.5 dB instead of 14.3 in 20 epochs, denoising 17.7 instead of 16.5.
+- Training that diverges stops with an error.
 - `fit(..., noise=0.3)`: Gaussian noise from the model's own seed, so two runs
   match. Callables still work.
 - `anomaly_scores(..., relative=True)`. The plain error follows how much ink an
