@@ -4,7 +4,7 @@ assets/. Never invents data: exits with a message if an input is missing.
 
 Figures (matplotlib, no seaborn, one chart per file):
   assets/fit_time.png          median fit seconds per task, grouped bars per
-                               contender, log scale
+                               contender
   assets/task_metrics.png      the task metric per contender — mixed units
                                (PSNR dB / ROC-AUC), so one panel per task,
                                each with its honest baseline drawn in
@@ -107,7 +107,7 @@ def _contender_order(per_task):
     return [c for c in ORDER if c in seen] + sorted(seen - set(ORDER))
 
 
-def _grouped_bars(ax, contenders, tasks, values, log=False, fmt="{:.2f}"):
+def _grouped_bars(ax, contenders, tasks, values, fmt="{:.2f}"):
     """values[contender][task] -> float. One group per task."""
     n_series = len(contenders)
     x = np.arange(len(tasks))
@@ -131,12 +131,8 @@ def _grouped_bars(ax, contenders, tasks, values, log=False, fmt="{:.2f}"):
     ax.set_xticklabels(tasks)
     ax.set_axisbelow(True)
     ax.grid(axis="x", visible=False)
-    if log:
-        ax.set_yscale("log")
-        # headroom for the rotated value labels + legend row above tall bars
-        ax.set_ylim(min(all_h) / 3.0, max(all_h) * 14.0)
-    else:
-        ax.margins(y=0.22)
+    # headroom for the rotated value labels + legend row above tall bars
+    ax.set_ylim(0, max(all_h) * 1.25)
 
 
 def plot_fit_time(res):
@@ -149,8 +145,8 @@ def plot_fit_time(res):
     e = res["protocol"]["epochs"]
 
     fig, ax = plt.subplots(figsize=(9.5, 4.4), dpi=150)
-    _grouped_bars(ax, contenders, tasks, values, log=True, fmt="{:.2f}")
-    ax.set_ylabel("median fit time — s (log scale)")
+    _grouped_bars(ax, contenders, tasks, values, fmt="{:.2f}")
+    ax.set_ylabel("median fit time — s")
     ax.set_title(f"Training time per task — median of {r} fits in random order, "
                  f"{e} epochs", color=INK, fontsize=13, fontweight="bold",
                  pad=30, loc="left")
@@ -222,7 +218,7 @@ def plot_peak_rss(res):
     values = {c: {t: per_task[t][c] for t in tasks} for c in contenders}
 
     fig, ax = plt.subplots(figsize=(9.5, 4.2), dpi=150)
-    _grouped_bars(ax, contenders, tasks, values, log=False, fmt="{:.0f}")
+    _grouped_bars(ax, contenders, tasks, values, fmt="{:.0f}")
     ax.set_ylabel("peak RSS — MB")
     ax.set_title("Peak memory — import + one fit, fresh process each",
                  color=INK, fontsize=13, fontweight="bold", pad=30, loc="left")
