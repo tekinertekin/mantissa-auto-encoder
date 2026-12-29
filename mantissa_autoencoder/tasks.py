@@ -51,8 +51,12 @@ def add_gaussian_noise(X, sigma: float = 0.3, seed=None):
     2008). Pass a seed for a reproducible corruption (e.g. the fixed test
     set of a benchmark)."""
     rng = np.random.default_rng(seed)
-    out = X + rng.normal(0.0, sigma, size=X.shape).astype(np.float32)
-    return np.clip(out, 0.0, 1.0, out=out)
+    out = np.empty(X.shape, dtype=np.float32)
+    for s in range(0, len(X), 1024):           # numpy draws in float64
+        part = X[s:s + 1024]
+        noise = rng.normal(0.0, sigma, size=part.shape).astype(np.float32)
+        np.clip(np.add(part, noise, out=noise), 0.0, 1.0, out=out[s:s + 1024])
+    return out
 
 
 def _squared_errors(a, b):
