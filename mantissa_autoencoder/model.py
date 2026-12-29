@@ -160,7 +160,7 @@ class Autoencoder:
     def fit(self, X, target=None, epochs: int = 10, batch_size: int = 32,
             lr: float = 0.01, noise=None, verbose: bool = False,
             momentum: float = 0.0,
-            optimizer: str = "sgd"):
+            optimizer: str = "sgd", ramp: bool = False):
         """Train with MSE between the reconstruction and ``target``.
 
         target defaults to X (plain / denoising autoencoder); pass a
@@ -172,6 +172,9 @@ class Autoencoder:
         and returns the corrupted one, with whatever randomness it brings.
         momentum=0.9 is worth having: these networks are slow to start.
         optimizer="adam" with lr=0.003 gets further still in the same epochs.
+        ramp=True raises lr over the first 5% of the steps and lowers it to 0 over
+        the second half. It stands four to eight times the best fixed lr, and
+        usually ends up better.
         """
         X = self._check(X, name="X")
         n = len(X)
@@ -213,7 +216,8 @@ class Autoencoder:
             corrupt = noise if callable(noise) else _GaussianNoise(
                 float(noise), np.random.default_rng([self.seed, 1]))
 
-        opt = make_optimizer(optimizer, layers, lr, momentum)
+        steps = int(epochs) * -(-n // bs) if ramp else None
+        opt = make_optimizer(optimizer, layers, lr, momentum, steps)
         for epoch in range(int(epochs)):
             order = self._rng.permutation(n)
             loss_sum = 0.0

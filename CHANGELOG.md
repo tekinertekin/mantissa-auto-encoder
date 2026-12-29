@@ -15,6 +15,10 @@ deliberately not done.
   benchmark used to run.
 - `fit(..., optimizer="adam")`: with lr 0.003 the compression model reaches
   17.5 dB instead of 14.3 in 20 epochs, denoising 17.7 instead of 16.5.
+- `fit(..., ramp=True)` raises the learning rate over the first 5% of the steps and
+  lowers it to zero over the second half. Against the best fixed rate, Adam:
+  compression 19.0 dB instead of 17.6 (five seeds), denoising on 20,000 images 19.0
+  instead of 18.5 (three seeds).
 - Training that diverges stops with an error.
 - `fit(..., noise=0.3)`: Gaussian noise from the model's own seed, so two runs
   match. Callables still work.

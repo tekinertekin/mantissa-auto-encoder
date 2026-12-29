@@ -232,6 +232,15 @@ def test_momentum_speeds_up_learning():
     assert fast.history_["loss"][-1] < plain.history_["loss"][-1]
 
 
+def test_the_ramp_ends_with_the_last_step(monkeypatch):
+    """Too short a plan raises, too long a one stops above zero. The batches here do
+    not come out even."""
+    seen = []
+    monkeypatch.setattr("mantissa_nn.optim.ramp", lambda t, n: seen.append((t, n)) or 1.0)
+    tiny_ae().fit(stripe_images(), epochs=2, batch_size=48, lr=0.01, ramp=True)
+    assert seen == [(t, 4) for t in range(1, 4 + 1)]
+
+
 def test_divergence_is_an_error():
     with np.errstate(all="ignore"), pytest.raises(ValueError, match="diverged"):
         tiny_ae().fit(stripe_images(), epochs=5, lr=1e10)
