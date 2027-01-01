@@ -252,7 +252,12 @@ def _run_worker(contender: str, npz: str) -> int:
         arch = str(z["arch"])
         sigma = float(z["sigma"]) if "sigma" in z.files else None
     est = factory(arch, sigma).fit(prep(X), None if T is None else prep(T))
-    est.reconstruct(prep(test_in))
+    test = prep(test_in)
+    # torch alone would push the whole test set through at once; the others split it
+    # themselves. Batches cost it time (the timed pass stays whole) but save memory.
+    step = BATCH_SIZE if contender == "torch" else len(test)
+    for s in range(0, len(test), step):
+        est.reconstruct(test[s:s + step])
     print(f"{_rss_mb():.4f}")
     return 0
 
